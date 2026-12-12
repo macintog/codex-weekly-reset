@@ -5,10 +5,6 @@ struct LimitRingView: View {
   var size: CGFloat = 72
   var lineWidth: CGFloat = 8
 
-  private var geometry: LimitRingGeometry {
-    LimitRingGeometry(percent: percent, size: size, lineWidth: lineWidth)
-  }
-
   private var color: Color {
     guard let percent else {
       return .secondary
@@ -33,6 +29,7 @@ struct LimitRingView: View {
   }
 
   var body: some View {
+    let geometry = LimitRingGeometry(percent: percent, size: size, lineWidth: lineWidth)
     ZStack {
       Circle()
         .stroke(.quaternary, lineWidth: lineWidth)

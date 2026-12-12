@@ -3,6 +3,7 @@ import OSLog
 import UserNotifications
 
 protocol UserNotificationManaging {
+  func sendTest() async throws
   func authorizationStatus() async -> NotificationPermissionState
   func requestAuthorization() async -> NotificationPermissionState
   func notify(_ event: LimitNotificationEvent, previous: RateLimitSnapshot, current: RateLimitSnapshot) async throws
@@ -11,6 +12,19 @@ protocol UserNotificationManaging {
 }
 
 final class SystemNotificationService: NSObject, UserNotificationManaging {
+  private var sound: UNNotificationSound? {
+    Preferences.load(from: .standard).sound ? .default : nil
+  }
+
+  func sendTest() async throws {
+    try await requireAuthorization()
+    let content = UNMutableNotificationContent()
+    content.title = "Codex Weekly Reset"
+    content.body = "Test notification. Your alerts are set up."
+    content.sound = sound
+    try await center.add(UNNotificationRequest(identifier: "weekly-test", content: content, trigger: nil))
+  }
+
   private let center: UNUserNotificationCenter
   private let launchIdentifier: String
   private let logger = Logger(subsystem: "com.macintog.codexweeklyreset", category: "Notifications")
@@ -45,7 +59,7 @@ final class SystemNotificationService: NSObject, UserNotificationManaging {
     let content = UNMutableNotificationContent()
     content.title = event.title
     content.body = event.body(previous: previous, current: current)
-    content.sound = .default
+    content.sound = sound
 
     let request = UNNotificationRequest(
       identifier: "codex-weekly-reset-\(event.rawValue)-\(Int(current.checkedAt.timeIntervalSince1970))",
@@ -63,7 +77,7 @@ final class SystemNotificationService: NSObject, UserNotificationManaging {
 
     let content = UNMutableNotificationContent()
     content.body = alert.body(availableCount: availableCount, now: now)
-    content.sound = .default
+    content.sound = sound
 
     let request = UNNotificationRequest(
       identifier: Self.resetExpiryRequestIdentifier(
@@ -84,7 +98,7 @@ final class SystemNotificationService: NSObject, UserNotificationManaging {
     let content = UNMutableNotificationContent()
     content.title = alert.title
     content.body = alert.body
-    content.sound = .default
+    content.sound = sound
 
     let request = UNNotificationRequest(
       identifier: alert.notificationIdentifier,
@@ -127,11 +141,12 @@ extension SystemNotificationService: UNUserNotificationCenterDelegate {
     _ center: UNUserNotificationCenter,
     willPresent notification: UNNotification
   ) async -> UNNotificationPresentationOptions {
-    [.banner, .list, .sound]
+    notification.request.content.sound == nil ? [.banner, .list] : [.banner, .list, .sound]
   }
 }
 
 struct FixedNotificationService: UserNotificationManaging {
+  func sendTest() async throws { throw NotificationDeliveryError.notAuthorized }
   let state: NotificationPermissionState
 
   func authorizationStatus() async -> NotificationPermissionState {

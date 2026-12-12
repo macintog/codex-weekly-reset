@@ -4,6 +4,56 @@ import XCTest
 @testable import CodexWeeklyReset
 
 final class PopoverMeasurementTests: XCTestCase {
+  @Observable fileprivate final class Disclosure {
+    var expanded = false
+  }
+
+  @MainActor
+  func testDisclosureDoesNotResizeTheMeasuredPopover() async throws {
+    _ = NSApplication.shared
+    let now = Date(timeIntervalSince1970: 1_797_114_600)
+    for count in [2, 3, 24] {
+      let credits = (0..<count).map { index in
+        RateLimitResetCredit(id: String(index), resetType: nil, status: "available", grantedAt: nil,
+          expiresAt: now.timeIntervalSince1970 + (count == 2 ? 720 : 710_000) + Double(index * 86_400),
+          title: nil, description: nil)
+      }
+      let snapshot = RateLimitSnapshot(limitId: "codex", limitName: nil, usedPercent: 31,
+        remainingPercent: 69, windowDurationMins: 10080, resetsAt: now.addingTimeInterval(572_400),
+        checkedAt: now, planType: nil, sourcePath: "Fixture",
+        resetCredits: RateLimitResetCredits(availableCount: count, credits: credits))
+      @Bindable var disclosure = Disclosure()
+      let host = NSHostingView(rootView: WeeklyOverviewContent(
+        snapshot: snapshot, now: now, preferences: Preferences(), expanded: $disclosure.expanded
+      ).padding(18).frame(width: 386).modifier(PopoverContentMeasurement()))
+      let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 386, height: 420),
+                            styleMask: .borderless, backing: .buffered, defer: false)
+      window.contentView = host
+      defer { window.contentView = nil }
+      var baseline: CGSize?
+      var collapsedPixels: Data?
+      for iteration in 0..<12 {
+        disclosure.expanded = !iteration.isMultiple(of: 2)
+        await withCheckedContinuation { continuation in
+          DispatchQueue.main.async { continuation.resume() }
+        }
+        host.frame.size = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        let measured = try XCTUnwrap(findReader(in: host)?.measuredContentSize)
+        if baseline == nil { baseline = measured }
+        XCTAssertEqual(measured.width, 386)
+        XCTAssertEqual(measured, baseline, "Disclosure changed the host size with \(count) deadlines")
+        if iteration < 2 {
+          let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+          host.cacheDisplay(in: host.bounds, to: rep)
+          let pixels = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+          if iteration == 0 { collapsedPixels = pixels }
+          else { XCTAssertNotEqual(pixels, collapsedPixels, "The disclosure must actually change the rendered content") }
+        }
+      }
+    }
+  }
+
   @MainActor
   func testContentSizeUsesNativeFrameOverrideForPlacement() {
     _ = NSApplication.shared

@@ -1,44 +1,37 @@
 import Foundation
 
 enum LimitNotificationPolicy {
-  static let lowQuotaThreshold = 20.0
-  static let redQuotaThreshold = 10.0
-
   static func event(
     previous: RateLimitSnapshot?,
-    current: RateLimitSnapshot
+    current: RateLimitSnapshot,
+    preferences: Preferences = Preferences()
   ) -> LimitNotificationEvent? {
     guard let previous else {
       return nil
     }
 
-    if current.remainingPercent <= 0, previous.remainingPercent > 0 {
+    if preferences.exhausted, current.remainingPercent <= 0, previous.remainingPercent > 0 {
       return .quotaExhausted
     }
 
-    if current.remainingPercent < redQuotaThreshold, previous.remainingPercent >= redQuotaThreshold {
+    if preferences.alertCritical, current.remainingPercent < Double(preferences.critical),
+       previous.remainingPercent >= Double(preferences.critical) {
       return .redQuota
     }
 
-    if current.remainingPercent <= lowQuotaThreshold, previous.remainingPercent > lowQuotaThreshold {
+    if preferences.alertLow, current.remainingPercent <= Double(preferences.low),
+       previous.remainingPercent > Double(preferences.low) {
       return .lowQuota
     }
 
     let previousSlots = QuotaIndicatorSlots.filledSlots(forRemainingPercent: previous.remainingPercent)
     let currentSlots = QuotaIndicatorSlots.filledSlots(forRemainingPercent: current.remainingPercent)
 
-    if currentSlots > previousSlots {
+    if preferences.restored, currentSlots > previousSlots {
       return .quotaIncreased
     }
 
     return nil
-  }
-
-  static func shouldNotifyIncrease(
-    previous: RateLimitSnapshot?,
-    current: RateLimitSnapshot
-  ) -> Bool {
-    event(previous: previous, current: current) == .quotaIncreased
   }
 }
 
@@ -65,10 +58,8 @@ enum LimitNotificationEvent: String, Equatable, Sendable {
     let remaining = DisplayFormatters.percentage(current.remainingPercent)
 
     switch self {
-    case .lowQuota:
-      return "Less than 20% remaining."
-    case .redQuota:
-      return "Less than 10% remaining."
+    case .lowQuota, .redQuota:
+      return "\(remaining) weekly remaining."
     case .quotaExhausted:
       guard current.resetsAt > now else {
         return "The scheduled reset time has passed. Awaiting updated quota."
@@ -129,22 +120,30 @@ enum ResetCreditGrantPolicy {
     previous: RateLimitSnapshot?,
     current: RateLimitSnapshot
   ) -> ResetCreditGrantAlert? {
-    guard let previous, let currentCredits = current.resetCredits else {
+    guard let previous, let currentCredits = current.resetCredits, currentCredits.availableCount > 0 else {
       return nil
     }
 
-    let previousCredits = previous.resetCredits
+    guard let previousCredits = previous.resetCredits else {
+      // An unknown balance alone proves nothing. A server grant timestamp
+      // inside the observed interval can still prove a first grant.
+      let recent = Set((currentCredits.credits ?? []).filter { row in
+        guard row.isAvailable, let date = row.grantedDate else { return false }
+        return previous.checkedAt < date && date <= current.checkedAt
+      }.compactMap(\.grantedDate))
+      guard !recent.isEmpty else { return nil }
+      return ResetCreditGrantAlert(newlyAvailableCount: min(recent.count, currentCredits.availableCount),
+        availableCount: currentCredits.availableCount, observedAt: current.checkedAt)
+    }
+
     let countIncrease = max(
       0,
-      currentCredits.availableCount - (previousCredits?.availableCount ?? 0)
+      currentCredits.availableCount - previousCredits.availableCount
     )
-    let detailedIncrease = newlyAvailableCreditCount(
-      previous: previousCredits?.credits,
-      current: currentCredits.credits
-    )
+    let detailedIncrease = newlyAvailableCreditCount(previous: previousCredits, current: currentCredits)
     let newlyAvailableCount = max(countIncrease, detailedIncrease)
 
-    guard newlyAvailableCount > 0, currentCredits.availableCount > 0 else {
+    guard newlyAvailableCount > 0 else {
       return nil
     }
 
@@ -156,28 +155,22 @@ enum ResetCreditGrantPolicy {
   }
 
   private static func newlyAvailableCreditCount(
-    previous: [RateLimitResetCredit]?,
-    current: [RateLimitResetCredit]?
+    previous: RateLimitResetCredits,
+    current: RateLimitResetCredits
   ) -> Int {
-    guard let previous, let current else {
-      return 0
+    // Partial rows and newly populated IDs are not grants. Compare only when
+    // both complete sets have the same kind of unambiguous identity.
+    let old = (previous.credits ?? []).filter(\.isAvailable)
+    let new = (current.credits ?? []).filter(\.isAvailable)
+    guard old.count == previous.availableCount, new.count == current.availableCount else { return 0 }
+    func difference<Key: Hashable>(_ key: (RateLimitResetCredit) -> Key?) -> Int? {
+      let before = Set(old.compactMap(key))
+      let after = Set(new.compactMap(key))
+      guard before.count == old.count, after.count == new.count else { return nil }
+      return after.subtracting(before).count
     }
-
-    let previousKeys = Set(previous.filter(\.isAvailable).compactMap(creditKey))
-    let currentKeys = Set(current.filter(\.isAvailable).compactMap(creditKey))
-    return currentKeys.subtracting(previousKeys).count
-  }
-
-  private static func creditKey(_ credit: RateLimitResetCredit) -> String? {
-    if let id = credit.id, !id.isEmpty {
-      return "id:\(id)"
-    }
-
-    guard let grantedAt = credit.grantedAt else {
-      return nil
-    }
-
-    return "grant:\(grantedAt):\(credit.expiresAt ?? 0):\(credit.resetType ?? "")"
+    if let byID = difference({ $0.id?.isEmpty == false ? $0.id : nil }) { return byID }
+    return difference(\.grantedAt) ?? 0
   }
 }
 
@@ -218,22 +211,26 @@ enum ResetCreditExpiryPolicy {
 
   static func alert(
     resetCredits: RateLimitResetCredits?,
-    now: Date
+    now: Date,
+    preferences: Preferences = Preferences()
   ) -> ResetCreditExpiryAlert? {
     guard let expiry = resetCredits?.earliestAvailableExpiry(after: now) else {
       return nil
     }
+    return alert(expiry: expiry, now: now, preferences: preferences)
+  }
 
+  static func alert(expiry: Date, now: Date, preferences: Preferences) -> ResetCreditExpiryAlert? {
     let remaining = expiry.timeIntervalSince(now)
     guard remaining > 0 else {
       return nil
     }
 
-    if remaining <= criticalInterval {
+    if preferences.oneHour, remaining <= criticalInterval {
       return ResetCreditExpiryAlert(level: .critical, expiry: expiry)
     }
 
-    if remaining <= warningInterval {
+    if preferences.oneDay, remaining <= warningInterval {
       return ResetCreditExpiryAlert(level: .warning, expiry: expiry)
     }
 

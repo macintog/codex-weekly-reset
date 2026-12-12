@@ -53,18 +53,14 @@ struct RateLimitResetCredits: Codable, Equatable, Sendable {
 
   init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
-    availableCount = try container.decodeIfPresent(Int.self, forKey: .availableCount) ?? 0
+    availableCount = try container.decode(Int.self, forKey: .availableCount)
     credits = try container.decodeIfPresent([RateLimitResetCredit].self, forKey: .credits)
   }
 
   // Keep the server's count intact, but do not let stale expired rows mask
   // the next actionable deadline.
   func earliestAvailableExpiry(after now: Date) -> Date? {
-    credits?
-      .filter(\.isAvailable)
-      .compactMap(\.expiryDate)
-      .filter { $0 > now }
-      .min()
+    deadlines(after: now).first
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -102,6 +98,21 @@ struct RateLimitsEnvelope: Codable, Equatable, Sendable {
   let rateLimits: RateLimitBucket?
   let rateLimitsByLimitId: [String: RateLimitBucket]?
   let rateLimitResetCredits: RateLimitResetCredits?
+
+  init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: CodingKeys.self)
+    rateLimits = try fields.decodeIfPresent(RateLimitBucket.self, forKey: .rateLimits)
+    rateLimitsByLimitId = try fields.decodeIfPresent([String: RateLimitBucket].self, forKey: .rateLimitsByLimitId)
+    // A partial credit response must not turn into a synthetic zero balance.
+    struct Balance: Decodable {
+      let availableCount: Int?
+      let credits: [RateLimitResetCredit]?
+    }
+    let balance = try fields.decodeIfPresent(Balance.self, forKey: .rateLimitResetCredits)
+    rateLimitResetCredits = balance?.availableCount.flatMap {
+      $0 >= 0 ? RateLimitResetCredits(availableCount: $0, credits: balance?.credits) : nil
+    }
+  }
 }
 
 struct RateLimitSnapshot: Codable, Equatable, Sendable {

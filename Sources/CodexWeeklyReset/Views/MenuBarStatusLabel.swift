@@ -4,26 +4,46 @@ import SwiftUI
 struct MenuBarStatusLabel: View {
   let state: MonitorState
   let isRefreshing: Bool
+  var display: MenuDisplay = .indicator
 
   private var presentation: MenuBarLimitPresentation {
     MenuBarLimitPresentation(state: state)
   }
 
   var body: some View {
-    Image(nsImage: MenuBarLimitGlyphImage.image(for: presentation))
-      .resizable()
-      .interpolation(.high)
-      .antialiased(true)
-      .frame(width: 18, height: 18)
+    Group {
+      if let snapshot = state.snapshot {
+        let percent = DisplayFormatters.percentage(snapshot.remainingPercent)
+        switch display {
+        case .indicator: glyph
+        case .percentage: Text(percent).monospacedDigit()
+        case .both: Label { Text(percent).monospacedDigit() } icon: { glyph }.labelStyle(.titleAndIcon)
+        }
+      } else if case .failed = state {
+        Image(systemName: "exclamationmark.triangle")
+      } else {
+        Image(systemName: "ellipsis.circle")
+      }
+    }
       .opacity(isRefreshing ? 0.72 : 1)
+      .help(Self.tooltip(for: state, now: Date()))
       .accessibilityIdentifier("menuBarStatusLabel")
       .accessibilityLabel("Codex weekly remaining")
       .accessibilityValue(presentation.accessibilityValue)
   }
+
+  private var glyph: Image { Image(nsImage: MenuBarLimitGlyphImage.image(for: presentation)) }
+
+  static func tooltip(for state: MonitorState, now: Date) -> String {
+    let presentation = MenuBarLimitPresentation(state: state)
+    guard let snapshot = state.snapshot else { return presentation.accessibilityValue }
+    let reset = DisplayFormatters.countdown(until: snapshot.resetsAt, now: now)
+      .map { "Resets in \($0)" } ?? "Awaiting reset"
+    return "\(presentation.accessibilityValue) · \(reset)"
+  }
 }
 
 struct MenuBarLimitPresentation: Equatable {
-  let fraction: Double
   let band: QuotaIndicatorBand
   let filledCells: Int
   let accessibilityValue: String
@@ -31,17 +51,14 @@ struct MenuBarLimitPresentation: Equatable {
   init(state: MonitorState) {
     switch state {
     case .idle, .loading:
-      fraction = 0
       band = .unknown
       filledCells = 0
       accessibilityValue = "Checking"
     case let .ready(snapshot):
-      fraction = min(1, max(0, snapshot.remainingPercent / 100))
       filledCells = QuotaIndicatorSlots.filledSlots(forRemainingPercent: snapshot.remainingPercent)
       band = QuotaIndicatorBand(filledSlots: filledCells)
       accessibilityValue = "\(DisplayFormatters.percentage(snapshot.remainingPercent)) weekly remaining"
     case .failed:
-      fraction = 0
       band = .failed
       filledCells = 0
       accessibilityValue = "Unavailable"
@@ -51,17 +68,25 @@ struct MenuBarLimitPresentation: Equatable {
 }
 
 enum MenuBarLimitGlyphImage {
+  // The percentage and tooltip can change without changing any of the nine
+  // cells. Keep just the current glyph, drawn at the destination scale.
+  @MainActor private static var last: (cells: Int, band: QuotaIndicatorBand, image: NSImage)?
+
+  @MainActor
   static func image(for presentation: MenuBarLimitPresentation) -> NSImage {
-    let size = NSSize(width: 18, height: 18)
-    let image = NSImage(size: size)
-    image.lockFocus()
-    defer {
-      image.unlockFocus()
+    if let last, last.cells == presentation.filledCells, last.band == presentation.band {
+      return last.image
     }
+    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+      draw(presentation)
+      return true
+    }
+    image.isTemplate = presentation.band == .healthy || presentation.band == .unknown
+    last = (presentation.filledCells, presentation.band, image)
+    return image
+  }
 
-    NSColor.clear.setFill()
-    NSRect(origin: .zero, size: size).fill()
-
+  private static func draw(_ presentation: MenuBarLimitPresentation) {
     let color = color(for: presentation.band)
     let outlineColor = NSColor.labelColor
     let emptyOutlineColor = outlineColor.withAlphaComponent(0.36)
@@ -96,9 +121,6 @@ enum MenuBarLimitGlyphImage {
       path.lineWidth = 0.7
       path.stroke()
     }
-
-    image.isTemplate = presentation.band == .healthy || presentation.band == .unknown
-    return image
   }
 
   private static func color(for band: QuotaIndicatorBand) -> NSColor {

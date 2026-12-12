@@ -8,7 +8,7 @@ fi
 APP_ARGS=("$@")
 
 usage() {
-  echo "usage: $0 [run|--build|--debug|--logs|--telemetry|--verify|--developer-id] [app args...]"
+  echo "usage: $0 [run|--build-release|--build|--debug|--logs|--telemetry|--verify|--developer-id] [app args...]"
 }
 
 case "$MODE" in
@@ -16,7 +16,7 @@ case "$MODE" in
     usage
     exit 0
     ;;
-  run|--build|build|--debug|debug|--logs|logs|--telemetry|telemetry|--verify|verify|--developer-id|developer-id)
+  run|--build-release|--build|build|--debug|debug|--logs|logs|--telemetry|telemetry|--verify|verify|--developer-id|developer-id)
     ;;
   *)
     usage >&2
@@ -27,7 +27,7 @@ esac
 PRODUCT_NAME="CodexWeeklyReset"
 APP_NAME="Codex Weekly Reset"
 BUNDLE_ID="com.macintog.codexweeklyreset"
-VERSION="0.1.8"
+VERSION="0.1.9"
 MIN_SYSTEM_VERSION="14.0"
 SPARKLE_FEED_URL="https://macintog.github.io/codex-weekly-reset/appcast.xml"
 SPARKLE_PUBLIC_ED_KEY="bER9pCOTM3mGPhd0hAgk7wfm+ZmHfKULAJcObpdNkBI=" # gitleaks:allow - public verification key
@@ -90,8 +90,13 @@ trap 'rm -f "$PROVENANCE_SNAPSHOT"' EXIT
 /usr/bin/python3 "$BUILD_PROVENANCE_HELPER" snapshot --root "$ROOT_DIR" --output "$PROVENANCE_SNAPSHOT"
 
 cd "$ROOT_DIR"
-swift build
-BUILD_BIN_DIR="$(swift build --show-bin-path)"
+if [[ "$MODE" == "--build-release" ]]; then
+  swift build -c release -Xswiftc -gnone
+  BUILD_BIN_DIR="$(swift build -c release --show-bin-path)"
+else
+  swift build
+  BUILD_BIN_DIR="$(swift build --show-bin-path)"
+fi
 BUILD_BINARY="$BUILD_BIN_DIR/$PRODUCT_NAME"
 SPARKLE_FRAMEWORK="$BUILD_BIN_DIR/Sparkle.framework"
 SPARKLE_NOTICES="$ROOT_DIR/Resources/ThirdPartyNotices/Sparkle-LICENSE.txt"
@@ -111,6 +116,14 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_MACOS" "$APP_RESOURCES" "$APP_FRAMEWORKS"
 cp "$BUILD_BINARY" "$APP_BINARY"
 chmod +x "$APP_BINARY"
+if [[ "$MODE" == "--build-release" ]]; then
+  # Strip linker debug maps from the staged copy before signing.
+  /usr/bin/strip -S "$APP_BINARY"
+  if LC_ALL=C /usr/bin/grep -aFq -e "$ROOT_DIR/" -e "/Users/" "$APP_BINARY"; then
+    echo "The release executable contains a local build path." >&2
+    exit 1
+  fi
+fi
 /usr/bin/ditto "$SPARKLE_FRAMEWORK" "$APP_FRAMEWORKS/Sparkle.framework"
 /usr/bin/python3 "$APP_ICON_PACKER" "$APP_ICONSET_SOURCE" "$APP_RESOURCES/$APP_ICON_NAME.icns"
 cp "$PROVENANCE_SNAPSHOT" "$APP_RESOURCES/BuildProvenance.json"
@@ -211,7 +224,7 @@ case "$MODE" in
   run)
     open_app
     ;;
-  --build|build)
+  --build-release|--build|build)
     /usr/bin/codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE" >/dev/null
     echo "$APP_NAME build $BUILD_NUMBER is ready for local testing: $APP_BUNDLE"
     ;;
