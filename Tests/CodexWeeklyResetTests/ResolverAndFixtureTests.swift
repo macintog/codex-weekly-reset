@@ -124,6 +124,7 @@ final class ResolverAndFixtureTests: XCTestCase {
   func testFixtureSourceReadsRpcResponseShape() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
     let fixture = directory.appendingPathComponent("limits.json")
     try """
     {"id":2,"result":{"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":5,"windowDurationMins":300,"resetsAt":1777744100},"secondary":{"usedPercent":41,"windowDurationMins":10080,"resetsAt":1777986630},"planType":"pro"}}}}

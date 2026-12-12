@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import plistlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,6 +12,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import release
 from build_provenance import source_files
+
+REAL_SUBPROCESS_RUN = subprocess.run
 
 
 class ReleaseTests(unittest.TestCase):
@@ -75,6 +78,24 @@ class ReleaseTests(unittest.TestCase):
         self.usage_evidence.write_text('rateLimits/read succeeded with remaining quota\n')
         self.prepare_args = argparse.Namespace(release_dir=self.rd, tools_dir=self.tools, sparkle_account='test',
                                               team='TESTTEAM', signing_identity='TEST ID', notary_profile='test')
+        self.link_check = self.base / 'link-check'
+        self.link_check_calls = self.base / 'link-check-calls'
+        self.link_check_kwargs = []
+        link_check = patch.object(release, 'LINK_CHECK', str(self.link_check))
+        link_check.start()
+        self.addCleanup(link_check.stop)
+
+    def install_link_check(self, exit_code):
+        self.link_check.write_text(
+            '#!/usr/bin/env sh\n'
+            f'printf "%s\\n" "$@" >> "{self.link_check_calls}"\n'
+            'echo \'{"state":"metered","source":"test"}\'\n'
+            'echo "link-check: test hold" >&2\n'
+            f'exit {exit_code}\n')
+        self.link_check.chmod(0o755)
+
+    def link_check_arguments(self):
+        return self.link_check_calls.read_text().splitlines() if self.link_check_calls.exists() else []
 
     def fake_run(self, *args):
         args = tuple(map(str, args))
@@ -103,6 +124,9 @@ class ReleaseTests(unittest.TestCase):
         raise AssertionError(args)
 
     def fake_finalize(self, args, **kwargs):
+        if args[0] == str(self.link_check):
+            self.link_check_kwargs.append(kwargs)
+            return REAL_SUBPROCESS_RUN(args, **kwargs)
         website = Path(args[args.index('--website-dir') + 1])
         (website / 'downloads/CodexWeeklyReset.zip').write_bytes(b'final stapled archive')
         (website / 'appcast.xml').write_text('signed final feed')
@@ -209,6 +233,71 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(release, 'run', malformed):
             with self.assertRaisesRegex(ValueError, 'unsupported history'):
                 release.preflight(args)
+
+    def test_metered_uplink_holds_preflight_before_a_candidate_is_built(self):
+        license_path = self.root / 'Resources/ThirdPartyNotices/Sparkle-LICENSE.txt'
+        license_path.parent.mkdir(parents=True, exist_ok=True)
+        license_path.write_text('license\n')
+        for tool in self.tools.iterdir():
+            tool.chmod(0o755)
+        args = argparse.Namespace(
+            root=self.root, config=self.root / 'docs/release/targets.json',
+            sparkle_license=license_path, tools_dir=self.tools,
+            sparkle_account='test', notary_profile='test')
+        self.install_link_check(1)
+        with patch.object(release, 'run', self.fake_run):
+            with self.assertRaisesRegex(ValueError, 'held until the primary uplink'):
+                release.preflight(args)
+        self.assertEqual(self.link_check_arguments(),
+                         ['--require', 'the notary upload of a Codex Weekly Reset release candidate'])
+
+        self.install_link_check(0)
+        with patch.object(release, 'run', self.fake_run):
+            self.assertTrue(release.preflight(args)['ready'])
+
+    def test_metered_uplink_holds_notary_upload_before_signing(self):
+        self.capture()
+        self.install_link_check(1)
+        with self.assertRaisesRegex(ValueError, 'held until the primary uplink'):
+            self.prepare()
+        self.assertEqual(release.load(self.rd)['state'], 'captured')
+        self.assertFalse((self.rd / 'signed').exists())
+        self.assertEqual(self.submissions, 0)
+        self.assertEqual(self.link_check_arguments(),
+                         ['--require', 'the notary upload of Codex Weekly Reset 0.1.6 build 131'])
+        self.assertEqual(self.link_check_kwargs, [{'stdout': subprocess.DEVNULL}])
+
+    def test_metered_uplink_holds_a_retried_notary_upload(self):
+        self.capture()
+        self.fail_submit = True
+        with self.assertRaisesRegex(RuntimeError, 'lost'):
+            self.prepare()
+        with patch.object(release, 'run', self.fake_run):
+            release.retry_upload(argparse.Namespace(
+                release_dir=self.rd, notary_profile='test', confirmed_not_submitted=True))
+        self.fail_submit = False
+        self.install_link_check(1)
+        with self.assertRaisesRegex(ValueError, 'held until the primary uplink'):
+            self.prepare()
+        self.assertEqual(release.load(self.rd)['state'], 'signed')
+        self.assertEqual(self.submissions, 1)
+
+    def test_primary_uplink_lets_the_notary_upload_run(self):
+        self.capture()
+        self.install_link_check(0)
+        self.assertEqual(self.prepare()['state'], 'submitted')
+        self.assertEqual(self.submissions, 1)
+        self.assertEqual(self.link_check_kwargs, [{'stdout': subprocess.DEVNULL}])
+        self.notary_status = 'Accepted'
+        self.assertEqual(self.prepare()['state'], 'ready')
+        self.assertEqual(len(self.link_check_arguments()), 2, 'Only the upload consults link-check')
+
+    def test_missing_link_check_leaves_the_release_flow_unchanged(self):
+        self.assertFalse(self.link_check.exists())
+        self.capture()
+        self.assertEqual(self.prepare()['state'], 'submitted')
+        self.assertEqual(self.submissions, 1)
+        self.assertEqual(self.link_check_kwargs, [])
 
     def test_final_review_requires_exact_functional_smoke_evidence(self):
         self.make_ready()

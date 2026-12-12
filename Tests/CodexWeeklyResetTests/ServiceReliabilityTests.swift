@@ -113,6 +113,21 @@ final class ServiceReliabilityTests: XCTestCase {
   }
 
   @MainActor
+  func testWakeRecoversFromFirstReadTimeoutWithoutManualRefresh() async throws {
+    let (executable, attemptsFile) = try temporaryAppServer(failuresBeforeSuccess: 1)
+    defer { try? FileManager.default.removeItem(at: executable.deletingLastPathComponent()) }
+    let monitor = LimitMonitor(
+      configuration: AppConfiguration(configuredCodexPath: executable.path, fixturePath: nil,
+        notificationOverride: .authorized, pollInterval: 300, disableCodexFallbacks: true),
+      resolver: CodexExecutableResolver(configuredPath: executable.path, includeFallbacks: false),
+      notifier: FixedNotificationService(state: .authorized), appServerRequestTimeout: 0.5)
+    await monitor.didWake()
+    XCTAssertEqual(attemptCount(at: attemptsFile), 2)
+    XCTAssertEqual(monitor.state.snapshot?.remainingPercent, 40)
+    XCTAssertNil(monitor.lastError)
+  }
+
+  @MainActor
   func testStartupStopsAfterOneTransientAppServerRetry() async throws {
     let (executable, attemptsFile) = try temporaryAppServer(failuresBeforeSuccess: 2)
     defer { try? FileManager.default.removeItem(at: executable.deletingLastPathComponent()) }
@@ -159,6 +174,18 @@ final class ServiceReliabilityTests: XCTestCase {
     try await Task.sleep(nanoseconds: 400_000_000)
     let count = await counter.count
     XCTAssertEqual(count, 1)
+  }
+
+  @MainActor
+  func testIdlePollDoesNotRetainReleasedMonitor() async throws {
+    let configuration = AppConfiguration(configuredCodexPath: nil, fixturePath: nil,
+      notificationOverride: .authorized, pollInterval: 300, disableCodexFallbacks: true)
+    var monitor: LimitMonitor? = LimitMonitor.live(configuration: configuration)
+    let isReleased = { [weak monitor] in monitor == nil }
+    monitor?.start()
+    try await waitUntil { monitor?.lastError != nil }
+    monitor = nil
+    try await waitUntil { isReleased() }
   }
 
   @MainActor
@@ -244,6 +271,13 @@ final class ServiceReliabilityTests: XCTestCase {
     XCTAssertEqual(monitor.state.snapshot?.remainingPercent, 60)
     await monitor.handleRateLimitUpdate(RateLimitUpdate(limitId: "codex"))
     XCTAssertNotNil(monitor.lastError, "A main-bucket read with no quota must still fail visibly")
+    XCTAssertNil(monitor.state.snapshot)
+    XCTAssertNotNil(monitor.lastSuccess)
+    XCTAssertEqual(MenuBarLimitPresentation(state: monitor.state).accessibilityValue, "Unavailable")
+    try Data(json.utf8).write(to: fixture)
+    await monitor.didWake()
+    XCTAssertEqual(monitor.state.snapshot?.remainingPercent, 60)
+    XCTAssertNil(monitor.lastError)
   }
 
   @MainActor

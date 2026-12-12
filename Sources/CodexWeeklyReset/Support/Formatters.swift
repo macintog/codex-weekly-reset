@@ -30,7 +30,9 @@ enum DisplayFormatters {
     calendar: Calendar = .autoupdatingCurrent,
     locale: Locale = .autoupdatingCurrent
   ) -> String {
-    let time = localizedTime(date, calendar: calendar, locale: locale)
+    // Foundation reuses equivalent format styles across timeline updates.
+    let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+    let time = date.formatted(style.hour().minute())
     let day: String
     if calendar.isDate(date, inSameDayAs: now) {
       day = "today"
@@ -40,10 +42,8 @@ enum DisplayFormatters {
     } else {
       let sameYear = calendar.component(.era, from: date) == calendar.component(.era, from: now)
         && calendar.component(.year, from: date) == calendar.component(.year, from: now)
-      day = localizedDatePart(
-        sameYear ? "EEEMMMd" : "yEEEMMMd",
-        date: date, calendar: calendar, locale: locale
-      )
+      let shortDate = style.weekday(.abbreviated).month(.abbreviated).day()
+      day = date.formatted(sameYear ? shortDate : shortDate.year())
     }
     return "\(day) at \(time)"
   }
@@ -51,33 +51,6 @@ enum DisplayFormatters {
   static func weeklyResetText(_ date: Date, now: Date = Date()) -> String {
     let prefix = date > now ? "Resets " : "Reset was scheduled "
     return prefix + alertResetDayAndTime(date, now: now)
-  }
-
-  private static func localizedDatePart(
-    _ template: String,
-    date: Date,
-    calendar: Calendar,
-    locale: Locale
-  ) -> String {
-    let formatter = DateFormatter()
-    formatter.calendar = calendar
-    formatter.locale = locale
-    formatter.timeZone = calendar.timeZone
-    formatter.setLocalizedDateFormatFromTemplate(template)
-    return formatter.string(from: date)
-  }
-
-  private static func localizedTime(
-    _ date: Date,
-    calendar: Calendar,
-    locale: Locale
-  ) -> String {
-    let formatter = DateFormatter()
-    formatter.calendar = calendar
-    formatter.locale = locale
-    formatter.timeZone = calendar.timeZone
-    formatter.timeStyle = .short
-    return formatter.string(from: date)
   }
 
   static func percentage(_ value: Double) -> String {

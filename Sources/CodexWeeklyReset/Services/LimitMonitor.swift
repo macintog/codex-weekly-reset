@@ -10,6 +10,12 @@ final class LimitMonitor: ObservableObject {
   @Published private(set) var notificationState: NotificationPermissionState = .notDetermined
   @Published private(set) var sourcePath = "Resolving"
   @Published private(set) var lastError: String?
+  @Published var preferences: Preferences {
+    didSet { preferences.save(to: defaults) }
+  }
+  private let defaults: UserDefaults?
+  var isFixture: Bool { configuration.fixturePath != nil || configuration.notificationOverride != nil }
+  var lastSuccess: Date? { previousSnapshot?.checkedAt }
 
   let buildIdentity: BuildIdentity
 
@@ -29,11 +35,13 @@ final class LimitMonitor: ObservableObject {
   private var hasStarted = false
   private var needsUpdateRefresh = false
   private var isUpdateFollowup = false
+  private var wakePending = false
 
   init(
     configuration: AppConfiguration,
     resolver: CodexExecutableResolver,
     notifier: UserNotificationManaging,
+    defaults: UserDefaults? = nil,
     buildIdentity: BuildIdentity = .current,
     appServerRequestTimeout: TimeInterval = 8,
     startupRetryDelayNanoseconds: UInt64 = 250_000_000
@@ -41,6 +49,8 @@ final class LimitMonitor: ObservableObject {
     self.configuration = configuration
     self.resolver = resolver
     self.notifier = notifier
+    self.defaults = defaults
+    self.preferences = Preferences.load(from: defaults)
     self.buildIdentity = buildIdentity
     self.appServerRequestTimeout = appServerRequestTimeout
     self.startupRetryDelayNanoseconds = startupRetryDelayNanoseconds
@@ -60,7 +70,8 @@ final class LimitMonitor: ObservableObject {
         configuredPath: configuration.configuredCodexPath,
         includeFallbacks: !configuration.disableCodexFallbacks
       ),
-      notifier: notifier
+      notifier: notifier,
+      defaults: configuration.fixturePath == nil && configuration.notificationOverride == nil ? .standard : nil
     )
   }
 
@@ -86,6 +97,26 @@ final class LimitMonitor: ObservableObject {
     }
   }
 
+  func didWake() async {
+    state = .loading
+    lastError = nil
+    if isRefreshing {
+      wakePending = true
+      return
+    }
+    await refresh(trigger: .wake)
+  }
+
+  func checkPermissions() async {
+    await notificationAuthorizationTask?.value
+    let status = await notifier.authorizationStatus()
+    if status != notificationState { notificationState = status }
+  }
+
+  func sendTest() async throws {
+    try await notifier.sendTest()
+  }
+
   func quit() {
     Task {
       await client?.stop()
@@ -93,28 +124,19 @@ final class LimitMonitor: ObservableObject {
     }
   }
 
-  func shouldShowLastCheck(now: Date = Date()) -> Bool {
-    guard let snapshot = state.snapshot else {
-      return false
-    }
-
-    return now.timeIntervalSince(snapshot.checkedAt) >= configuration.pollInterval * 2
-  }
+  deinit { pollTask?.cancel() }
 
   private func startPolling() {
     pollTask?.cancel()
+    let delay = UInt64(configuration.pollInterval * 1_000_000_000)
     pollTask = Task { [weak self] in
-      guard let self else {
-        return
-      }
-
       while !Task.isCancelled {
         do {
-          try await Task.sleep(nanoseconds: UInt64(configuration.pollInterval * 1_000_000_000))
+          try await Task.sleep(nanoseconds: delay)
         } catch {
           return
         }
-        await self.refresh(trigger: .scheduled)
+        await self?.refresh(trigger: .scheduled)
       }
     }
   }
@@ -143,7 +165,7 @@ final class LimitMonitor: ObservableObject {
     }
 
     isRefreshing = true
-    if state == .idle || state == .failed("") {
+    if state == .idle {
       state = .loading
     }
 
@@ -151,6 +173,10 @@ final class LimitMonitor: ObservableObject {
       isRefreshing = false
       isUpdateFollowup = false
       needsUpdateRefresh = false
+      if wakePending {
+        wakePending = false
+        Task { await didWake() }
+      }
     }
 
     for pass in 0..<2 {
@@ -158,33 +184,34 @@ final class LimitMonitor: ObservableObject {
       needsUpdateRefresh = false
       do {
         let effectiveTrigger: RefreshTrigger = pass == 0 ? trigger : .update
-        let snapshot = try await readSnapshotWithStartupRecovery(trigger: effectiveTrigger)
+        let snapshot = try await readSnapshotWithRecovery(trigger: effectiveTrigger)
+        if wakePending { return }
         apply(snapshot)
         lastError = nil
         logger.info("Updated weekly remaining \(snapshot.remainingPercent, privacy: .public)")
       } catch {
+        if wakePending { return }
         let message = error.localizedDescription
         lastError = message
         logger.error("Refresh failed: \(message, privacy: .public)")
-        if state.snapshot == nil {
-          state = .failed(message)
-        }
+        state = .failed(message)
       }
       if !needsUpdateRefresh { break }
     }
   }
 
-  private func readSnapshotWithStartupRecovery(trigger: RefreshTrigger) async throws -> RateLimitSnapshot {
+  private func readSnapshotWithRecovery(trigger: RefreshTrigger) async throws -> RateLimitSnapshot {
     do {
       return try await readSnapshot()
     } catch let error as MonitorError {
-      guard case .startup = trigger,
-            case .appServerReadFailed = error else {
+      guard trigger == .startup || trigger == .wake,
+            case .appServerReadFailed = error, !wakePending else {
         throw error
       }
 
-      logger.info("Retrying startup app-server read after a transient failure")
-      try await Task.sleep(nanoseconds: startupRetryDelayNanoseconds)
+      logger.info("Retrying a transient app-server failure")
+      try await Task.sleep(nanoseconds: trigger == .wake ? 2_000_000_000 : startupRetryDelayNanoseconds)
+      if wakePending { throw error }
       return try await readSnapshot()
     }
   }
@@ -254,7 +281,9 @@ final class LimitMonitor: ObservableObject {
   private func apply(_ snapshot: RateLimitSnapshot) {
     let previous = previousSnapshot
 
-    if let previous, let event = LimitNotificationPolicy.event(previous: previous, current: snapshot) {
+    if let previous, let event = LimitNotificationPolicy.event(
+      previous: previous, current: snapshot, preferences: preferences
+    ) {
       Task {
         await notificationAuthorizationTask?.value
         try? await notifier.notify(event, previous: previous, current: snapshot)
@@ -262,7 +291,7 @@ final class LimitMonitor: ObservableObject {
       }
     }
 
-    if let alert = ResetCreditGrantPolicy.alert(previous: previous, current: snapshot) {
+    if preferences.grants, let alert = ResetCreditGrantPolicy.alert(previous: previous, current: snapshot) {
       Task {
         await notificationAuthorizationTask?.value
         try? await notifier.notify(alert)
@@ -270,9 +299,10 @@ final class LimitMonitor: ObservableObject {
       }
     }
 
+    handledResetExpiryAlerts = handledResetExpiryAlerts.filter { $0.expiry > snapshot.checkedAt }
     if let alert = ResetCreditExpiryPolicy.alert(
       resetCredits: snapshot.resetCredits,
-      now: snapshot.checkedAt
+      now: snapshot.checkedAt, preferences: preferences
     ), handledResetExpiryAlerts.insert(alert).inserted {
       let availableCount = snapshot.resetCredits?.availableCount ?? 0
       Task {
@@ -286,13 +316,16 @@ final class LimitMonitor: ObservableObject {
       }
     }
 
-    previousSnapshot = snapshot
+    // Keep the last known balance for grant comparisons only. Never display it
+    // or schedule an expiry when the new response omits reset information.
+    previousSnapshot = snapshot.withResetCredits(snapshot.resetCredits ?? previous?.resetCredits)
     state = .ready(snapshot)
   }
 
 }
 
 enum RefreshTrigger {
+  case wake
   case startup
   case manual
   case scheduled

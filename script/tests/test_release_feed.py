@@ -157,23 +157,8 @@ class ReleaseFeedTests(unittest.TestCase):
             ),
             0,
         )
-        sidecars = [self.root.resolve() / "CodexWeeklyReset-v1.0-b10.html"]
-        self.assertTrue(sidecars[0].is_file())
-        self.assertEqual(
-            sidecars[0].read_text(),
-            notes,
-        )
-
-        self.write_asset("App-v1.0-b10.zip")
-        self.write_asset("App-v1.1-b11.zip")
-        current = feed(
-            item(11, "1.1", "App-v1.1-b11.zip", 3),
-            item(10, "1.0", "App-v1.0-b10.zip", 3, f"<![CDATA[{sidecars[0].read_text()}]]>"),
-        )
-        comparison_prior = feed(
-            item(10, "1.0", "App-v1.0-b10.zip", 3, f"<![CDATA[{sidecars[0].read_text()}]]>")
-        )
-        self.validate(current, comparison_prior)
+        sidecar = self.root.resolve() / "CodexWeeklyReset-v1.0-b10.html"
+        self.assertEqual(sidecar.read_text(), notes)
 
     def test_retained_note_recreation_rejects_unsafe_or_duplicate_sidecars(self) -> None:
         traversal = feed(

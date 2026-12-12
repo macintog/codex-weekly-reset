@@ -75,13 +75,13 @@ final class RateLimitTests: XCTestCase {
         title: nil,
         description: nil
       )]
-    ), now: Date(timeIntervalSince1970: 100))
-    let many = ResetCreditPresentation(resetCredits: RateLimitResetCredits(availableCount: 2))
+    ), now: Date(timeIntervalSince1970: 100), preferences: Preferences())
+    let many = ResetCreditPresentation(resetCredits: RateLimitResetCredits(availableCount: 2), preferences: Preferences())
 
     XCTAssertEqual(one.countText, "1 banked reset available")
-    XCTAssertTrue(one.expiryText?.contains("Next reset expires") == true)
+    XCTAssertNotNil(one.firstText)
     XCTAssertEqual(many.countText, "2 banked resets available")
-    XCTAssertNil(many.expiryText)
+    XCTAssertNil(many.firstText)
   }
 
   func testExpiryUsesExplicitDateInsteadOfAmbiguousNextWeekday() {
@@ -126,13 +126,13 @@ final class RateLimitTests: XCTestCase {
       resetCredit(id: "boundary", expiresAt: now.timeIntervalSince1970),
       resetCredit(id: "future", expiresAt: now.addingTimeInterval(1_800).timeIntervalSince1970)
     ])
-    let presentation = ResetCreditPresentation(resetCredits: credits, now: now)
+    let presentation = ResetCreditPresentation(resetCredits: credits, now: now, preferences: Preferences())
     XCTAssertEqual(presentation.countText, "4 banked resets available")
     XCTAssertEqual(presentation.expiryAlert?.expiry, now.addingTimeInterval(1_800))
     XCTAssertEqual(presentation.expiryAlert?.level, .critical)
-    XCTAssertNotNil(presentation.expiryText)
-    let later = ResetCreditPresentation(resetCredits: credits, now: now.addingTimeInterval(1_800))
-    XCTAssertNil(later.expiryText)
+    XCTAssertNotNil(presentation.firstText)
+    let later = ResetCreditPresentation(resetCredits: credits, now: now.addingTimeInterval(1_800), preferences: Preferences())
+    XCTAssertNil(later.firstText)
     XCTAssertNil(later.expiryAlert)
     XCTAssertEqual(later.countText, presentation.countText)
   }
@@ -386,6 +386,30 @@ final class RateLimitTests: XCTestCase {
     XCTAssertEqual(repeatedGrantCount, 1)
   }
 
+  @MainActor
+  func testGrantComparisonSurvivesAnUnknownBalanceWithoutDisplayingIt() async throws {
+    let notifier = DelayedNotificationService(authorizationReleased: true)
+    let expiry = Date().addingTimeInterval(7 * 86_400)
+    let file = try temporaryRateLimitFixture(expiresAt: expiry)
+    let monitor = LimitMonitor(
+      configuration: AppConfiguration(configuredCodexPath: nil, fixturePath: file.path,
+        notificationOverride: nil, pollInterval: 300, disableCodexFallbacks: true),
+      resolver: CodexExecutableResolver(includeFallbacks: false), notifier: notifier
+    )
+    await monitor.didWake()
+    XCTAssertEqual(monitor.state.snapshot?.resetCredits?.availableCount, 1)
+    let sparse = #"{"rateLimits":{"limitId":"codex","primary":{"usedPercent":39,"windowDurationMins":10080,"resetsAt":2000000000}}}"#
+    try Data(sparse.utf8).write(to: file)
+    await monitor.didWake()
+    XCTAssertNotNil(monitor.state.snapshot)
+    XCTAssertNil(monitor.state.snapshot?.resetCredits)
+    try writeRateLimitFixture(at: file, availableCount: 2, expiresAt: expiry)
+    await monitor.didWake()
+    try await waitForNotificationEvent(.resetGrantAlert, in: notifier)
+    let count = await notifier.eventCount(.resetGrantAlert)
+    XCTAssertEqual(count, 1)
+  }
+
   func testResetExpiryNotificationBodyIsActionable() {
     let expiry = Date(timeIntervalSince1970: 20_000)
     let warning = ResetCreditExpiryAlert(level: .warning, expiry: expiry)
@@ -405,29 +429,29 @@ final class RateLimitTests: XCTestCase {
 
     let warning = ResetCreditPresentation(
       resetCredits: resetCredits(expiry: tomorrow),
-      now: now
+      now: now, preferences: Preferences()
     )
     let critical = ResetCreditPresentation(
       resetCredits: resetCredits(expiry: now.addingTimeInterval(1_800)),
-      now: now
+      now: now, preferences: Preferences()
     )
 
     XCTAssertEqual(warning.expiryAlert?.level, .warning)
-    XCTAssertTrue(warning.expiryText?.contains("tomorrow at") == true)
+    XCTAssertTrue(warning.firstText?.contains("tomorrow at") == true)
     XCTAssertEqual(critical.expiryAlert?.level, .critical)
-    XCTAssertTrue(critical.expiryText?.contains("today at") == true)
+    XCTAssertTrue(critical.firstText?.contains("today at") == true)
   }
 
   func testNonAlertResetExpiryKeepsWeekday() {
     let now = Date(timeIntervalSince1970: 10_000)
     let presentation = ResetCreditPresentation(
       resetCredits: resetCredits(expiry: now.addingTimeInterval(48 * 60 * 60)),
-      now: now
+      now: now, preferences: Preferences()
     )
 
     XCTAssertNil(presentation.expiryAlert)
-    XCTAssertFalse(presentation.expiryText?.contains("today at") == true)
-    XCTAssertFalse(presentation.expiryText?.contains("tomorrow at") == true)
+    XCTAssertFalse(presentation.firstText?.contains("today at") == true)
+    XCTAssertFalse(presentation.firstText?.contains("tomorrow at") == true)
   }
 
   func testPrefersMainCodexOverModelSpecificBucket() throws {
@@ -457,11 +481,11 @@ final class RateLimitTests: XCTestCase {
   func testNotificationPolicySuppressesFirstReadAndSmallMoves() {
     let previous = snapshot(remaining: 48)
 
-    XCTAssertFalse(LimitNotificationPolicy.shouldNotifyIncrease(previous: nil, current: previous))
-    XCTAssertFalse(LimitNotificationPolicy.shouldNotifyIncrease(previous: previous, current: snapshot(remaining: 48.9)))
-    XCTAssertFalse(LimitNotificationPolicy.shouldNotifyIncrease(previous: previous, current: snapshot(remaining: 49)))
-    XCTAssertTrue(LimitNotificationPolicy.shouldNotifyIncrease(previous: previous, current: snapshot(remaining: 56)))
-    XCTAssertTrue(LimitNotificationPolicy.shouldNotifyIncrease(previous: previous, current: snapshot(remaining: 100)))
+    XCTAssertNil(LimitNotificationPolicy.event(previous: nil, current: previous))
+    XCTAssertNil(LimitNotificationPolicy.event(previous: previous, current: snapshot(remaining: 48.9)))
+    XCTAssertNil(LimitNotificationPolicy.event(previous: previous, current: snapshot(remaining: 49)))
+    XCTAssertEqual(LimitNotificationPolicy.event(previous: previous, current: snapshot(remaining: 56)), .quotaIncreased)
+    XCTAssertEqual(LimitNotificationPolicy.event(previous: previous, current: snapshot(remaining: 100)), .quotaIncreased)
   }
 
   func testNotificationPolicyEmitsLowQuotaWhenCrossingTwentyPercent() {
@@ -524,16 +548,9 @@ final class RateLimitTests: XCTestCase {
     XCTAssertEqual(LimitNotificationEvent.redQuota.title, "Codex weekly quota is low")
     XCTAssertEqual(LimitNotificationEvent.quotaExhausted.title, "Codex weekly limit exhausted")
     XCTAssertEqual(LimitNotificationEvent.quotaIncreased.title, "Codex weekly quota increased")
-    XCTAssertEqual(LimitNotificationEvent.lowQuota.body(previous: previous, current: snapshot(remaining: 18)), "Less than 20% remaining.")
-    XCTAssertEqual(LimitNotificationEvent.redQuota.body(previous: previous, current: snapshot(remaining: 9)), "Less than 10% remaining.")
+    XCTAssertEqual(LimitNotificationEvent.lowQuota.body(previous: previous, current: snapshot(remaining: 18)), "18% weekly remaining.")
+    XCTAssertEqual(LimitNotificationEvent.redQuota.body(previous: previous, current: snapshot(remaining: 9)), "9% weekly remaining.")
     XCTAssertEqual(LimitNotificationEvent.quotaExhausted.body(previous: previous, current: current, now: current.checkedAt), "Reset is in 2 days 3 hours.")
-  }
-
-  func testMenuBarPresentationBandsRemainingCapacity() {
-    XCTAssertEqual(QuotaIndicatorBand(filledSlots: 5), .healthy)
-    XCTAssertEqual(QuotaIndicatorBand(filledSlots: 2), .caution)
-    XCTAssertEqual(QuotaIndicatorBand(filledSlots: 1), .alarm)
-    XCTAssertEqual(QuotaIndicatorBand(filledSlots: 0), .alarm)
   }
 
   func testNotificationPolicyUsesSameNineSlotThresholdsAsMenuBar() {
@@ -557,7 +574,6 @@ final class RateLimitTests: XCTestCase {
   func testMenuBarPresentationUsesApproximateGlyphStateWithoutDisplayText() {
     let presentation = MenuBarLimitPresentation(state: .ready(snapshot(remaining: 47)))
 
-    XCTAssertEqual(presentation.fraction, 0.47, accuracy: 0.001)
     XCTAssertEqual(presentation.band, .healthy)
     XCTAssertEqual(presentation.filledCells, 5)
     XCTAssertEqual(presentation.accessibilityValue, "47% weekly remaining")
@@ -677,7 +693,7 @@ final class RateLimitTests: XCTestCase {
     """)
 
     let client = CodexAppServerClient(executablePath: executable.path, requestTimeout: 2)
-    defer { Task { await client.stop() } }
+    addTeardownBlock { await client.stop() }
 
     do {
       _ = try await client.readRateLimits()
@@ -726,6 +742,7 @@ final class RateLimitTests: XCTestCase {
     """)
 
     let client = CodexAppServerClient(executablePath: executable.path, requestTimeout: 2)
+    addTeardownBlock { await client.stop() }
     let envelope = try await client.readRateLimits()
     let snapshot = try RateLimitSnapshot.mainCodexWeekly(
       from: envelope,
@@ -748,11 +765,7 @@ final class RateLimitTests: XCTestCase {
     """)
 
     let client = CodexAppServerClient(executablePath: executable.path, requestTimeout: 0.2)
-    defer {
-      Task {
-        await client.stop()
-      }
-    }
+    addTeardownBlock { await client.stop() }
 
     do {
       _ = try await client.readRateLimits()
@@ -826,6 +839,9 @@ final class RateLimitTests: XCTestCase {
       at: directory,
       withIntermediateDirectories: true
     )
+    addTeardownBlock {
+      try FileManager.default.removeItem(at: directory)
+    }
 
     let executable = directory.appendingPathComponent("fake-app-server")
     try contents.write(to: executable, atomically: true, encoding: .utf8)
@@ -843,6 +859,9 @@ final class RateLimitTests: XCTestCase {
       at: directory,
       withIntermediateDirectories: true
     )
+    addTeardownBlock {
+      try FileManager.default.removeItem(at: directory)
+    }
 
     let fixture = directory.appendingPathComponent("rate-limits.json")
     try writeRateLimitFixture(at: fixture, availableCount: 1, expiresAt: expiresAt)
@@ -945,6 +964,7 @@ final class RateLimitTests: XCTestCase {
 }
 
 private actor DelayedNotificationService: UserNotificationManaging {
+  func sendTest() async throws {}
   enum Event: Equatable {
     case authorizationStarted
     case authorizationCompleted

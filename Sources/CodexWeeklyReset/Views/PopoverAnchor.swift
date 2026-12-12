@@ -7,7 +7,25 @@ final class PopoverAnchorController {
   static let shared = PopoverAnchorController()
 
   private weak var statusItemWindow: NSWindow?
+  private weak var tooltipButton: NSStatusBarButton?
   private let logger = Logger(subsystem: "com.macintog.codexweeklyreset", category: "PopoverAnchor")
+
+  // MenuBarExtra can reduce its label to an image and title. Mirror SwiftUI
+  // help on the native button, but only inside our unambiguous status window.
+  func updateTooltip(_ text: String) {
+    func findButton(in view: NSView) -> NSStatusBarButton? {
+      if let button = view as? NSStatusBarButton { return button }
+      for child in view.subviews {
+        if let button = findButton(in: child) { return button }
+      }
+      return nil
+    }
+    if tooltipButton?.window == nil || tooltipButton?.window !== statusItemWindow {
+      captureStatusItemWindow()
+      tooltipButton = statusItemWindow?.contentView.flatMap(findButton)
+    }
+    if tooltipButton?.toolTip != text { tooltipButton?.toolTip = text }
+  }
 
   func captureStatusItemWindow(excluding excludedWindow: NSWindow? = nil) {
     let candidates = NSApp.windows.filter {
@@ -83,7 +101,6 @@ struct PopoverWindowReader: NSViewRepresentable {
 
   func updateNSView(_ nsView: WindowReportingView, context: Context) {
     nsView.updateContentSize(contentSize)
-    nsView.requestAlignment()
   }
 }
 

@@ -32,6 +32,13 @@ SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 PUBLIC_PATHS = ("Package.swift", "Package.resolved", "README.md", ".gitignore", "LICENSE",
                 "SECURITY.md", "Sources", "Tests", "Resources", "script", "website", "docs/release-notes")
 OPTIONAL_PUBLIC_PATHS = {"SECURITY.md"}
+LINK_CHECK = "link-check"
+
+
+def require_primary_uplink(what):
+    command = shutil.which(LINK_CHECK)
+    if command and subprocess.run([command, "--require", what], stdout=subprocess.DEVNULL).returncode:
+        raise ValueError(f"{what} is held until the primary uplink returns; nothing was uploaded")
 
 
 def run(*args):
@@ -211,6 +218,7 @@ def preflight(args):
     entries = history.get("history", history.get("submissions"))
     if not isinstance(entries, list):
         raise ValueError("Notary profile returned an unsupported history response")
+    require_primary_uplink("the notary upload of a Codex Weekly Reset release candidate")
     return {"ready": True, "public_inputs": len(public_input_files(root)),
             "sparkle_tools": len(tool_names), "notary_profile": "verified",
             "github_repository": config["github_repository"]}
@@ -415,6 +423,9 @@ def prepare(args):
             return status(release_dir)
         if receipt["state"] == "submitting":
             raise ValueError("Notary upload outcome is uncertain. Recover its submission ID with attach-notary; do not submit again")
+        if receipt["state"] in ("captured", "signed"):
+            require_primary_uplink(f'the notary upload of Codex Weekly Reset {receipt["identity"]["version"]} '
+                                   f'build {receipt["identity"]["build"]}')
         tools_dir = args.tools_dir.resolve()
         for name in ("generate_appcast", "generate_keys", "sign_update"):
             if not (tools_dir / name).is_file():
