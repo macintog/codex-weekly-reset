@@ -6,6 +6,28 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Codex Weekly Reset</title>
         <item>
+            <title>0.2.0</title>
+            <pubDate>Wed, 23 Dec 2026 13:16:30 -0500</pubDate>
+            <link>https://macintog.github.io/weekly-reset/</link>
+            <sparkle:version>165</sparkle:version>
+            <sparkle:shortVersionString>0.2.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description><![CDATA[<h1>Weekly Reset 0.2.0</h1>
+<ul>
+  <li><strong>0.2.0:</strong> Codex Weekly Reset is now Weekly Reset. Track Antigravity weekly and 5-hour limits on their own or alongside Codex in the menu bar and popover.</li>
+</ul>
+]]></description>
+            <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/WeeklyReset-v0.2.0-b165.zip" length="3632986" type="application/octet-stream" sparkle:edSignature="aHJ2m7BpcWuVUzqdjMz3uyQQOzBOyezycvxB2i7Q+OFc748hkxWktSmxC69QjpRM5AWNAta8GAbvPWFfs9icDg=="/>
+            <sparkle:deltas>
+                <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/Weekly%20Reset165-156.delta" sparkle:deltaFrom="156" length="403978" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="tCZT3As/UVWD36LgzIjMgztVTYUQK1MeZGYFzLRLblrw5ltglwKOmBWyAjn/VUxSOHcxbn3ObLTcHUJ7xUQEBg=="/>
+                <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/Weekly%20Reset165-152.delta" sparkle:deltaFrom="152" length="403686" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="9s5W0fefNznlReZP4XgGOOd4w3A8yAfRGb8cS6xEoqd48IwV5Bc+d1JVVLBYNO+93CY5ujckQtn+Qj2chVXWDg=="/>
+                <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/Weekly%20Reset165-145.delta" sparkle:deltaFrom="145" length="405742" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="HCeXFI1gzO+gQjg9Pg16zJK0GoOP9yCDRV5tn7In9KzzspZZdymHI+S583XxKCUqOntokHgzQrO/1OJs/hoICg=="/>
+                <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/Weekly%20Reset165-142.delta" sparkle:deltaFrom="142" length="405442" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="cmizD+sFczg3ZXLkQz3jH+D/QBjfx64iHIrQJqssjPr2VqyDlmUaFkqPPDGx/WMQBGT+VHsEY0gfDMz40/fxCA=="/>
+                <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/Weekly%20Reset165-136.delta" sparkle:deltaFrom="136" length="404650" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="mWdlmRRB/Pdw7CRaeQFjNS1LW/LSLtBsV8drYQUjwCWp5pj7TWVbBDLbfNufPMXEpEtVceFx/deLxko51bFVDQ=="/>
+            </sparkle:deltas>
+        </item>
+        <item>
             <title>0.1.10</title>
             <pubDate>Wed, 23 Dec 2026 11:07:53 -0500</pubDate>
             <link>https://macintog.github.io/codex-weekly-reset/</link>
@@ -49,31 +71,9 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
                 <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/Codex%20Weekly%20Reset152-128.delta" sparkle:deltaFrom="128" length="296234" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="+GNgg2uS2UtE5z4/jgQ+lyVdfbd1C1syCwckiqE4zxCky69+Mm552pygcEOIseKIHDPb3/QFX5RRFWuUndlIBg=="/>
             </sparkle:deltas>
         </item>
-        <item>
-            <title>0.1.8</title>
-            <pubDate>Tue, 29 Sep 2026 09:15:17 -0400</pubDate>
-            <link>https://macintog.github.io/codex-weekly-reset/</link>
-            <sparkle:version>145</sparkle:version>
-            <sparkle:shortVersionString>0.1.8</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<h1>Codex Weekly Reset 0.1.8</h1>
-<ul>
-  <li><strong>0.1.8:</strong> Keep seeing your live Codex limits after updating the ChatGPT app.</li>
-</ul>
-]]></description>
-            <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/CodexWeeklyReset-v0.1.8-b145.zip" length="3592440" type="application/octet-stream" sparkle:edSignature="adh0pt4VdDUr3TMW4eNCkIvtYxXKtK9xDJpnCV2cdJhIjxRZuaPXmrF2EbvEMB1oGOT6Ud1sVngfXsw0nL2bDw=="/>
-            <sparkle:deltas>
-                <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/Codex%20Weekly%20Reset145-142.delta" sparkle:deltaFrom="142" length="103670" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="+Pk99HCS0zMKUySoGtq4rPH1QvRgyNpAv+8cMa2g1W93xgdlJ5NENbZCgnlrmS5pqKEsT2O2RXezFVWc9HB0Cw=="/>
-                <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/Codex%20Weekly%20Reset145-136.delta" sparkle:deltaFrom="136" length="183810" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="4RO8e1BuG6k1B8sI2LS64GGYeqxLjmYsfUg5q3lEL7x8ENHSVUTVybUCiYYUDlh1XZX688tQYlaWOY7d7TtBCw=="/>
-                <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/Codex%20Weekly%20Reset145-130.delta" sparkle:deltaFrom="130" length="233130" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="sEyjugnrswQJQEIjV9bz7qX51bIRLfu7LhevnDxVHXLS3RtkAxC9VuHRxTUNEmpFXY+Qt5cpSvBZmtHvjIvTCQ=="/>
-                <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/Codex%20Weekly%20Reset145-128.delta" sparkle:deltaFrom="128" length="241286" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="71v2p/PaO+BRaxgOKvLe6j/uTQv9a7DHcfhj1+nHJON6H+KgiaJeNWGBGIl4T9PM62grVUsdaAlYFp7HRmAnCw=="/>
-                <enclosure url="https://macintog.github.io/codex-weekly-reset/downloads/Codex%20Weekly%20Reset145-126.delta" sparkle:deltaFrom="126" length="246170" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="0NkQ52c9q+s+2MnopTLqsmFpvmSIyWScr0RGYxr5lyKi51k500TgeJ9yILk+Yj2cnAjFu11Vy6nCkVop6/70Bw=="/>
-            </sparkle:deltas>
-        </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: e5HvJYuTXHjYzBegIdJtOdZVyrUBgk5M3VSPwt+Zghd95stm7VEv6NL+u7PWTcm2ibqwz4EvUwpkhZdFvt9+Cw==
-length: 9798
+edSignature: ZOrVNfT3LqrnYJGowkecOjj/T1pqGFCjlVijiQmTkpjc3hySAavnxY3vLxCLo2M61yMJVuihwtFwgNxaiU++AQ==
+length: 9818
 -->
