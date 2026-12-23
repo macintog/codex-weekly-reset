@@ -55,6 +55,83 @@ final class PopoverMeasurementTests: XCTestCase {
   }
 
   @MainActor
+  func testUsageSourceTransitionsDoNotResizeTheMeasuredPopover() async throws {
+    _ = NSApplication.shared
+    let now = Date(timeIntervalSince1970: 1_797_114_600)
+    let banked = RateLimitResetCredits(
+      availableCount: 1,
+      credits: [
+        RateLimitResetCredit(
+          id: "1", resetType: "codexRateLimits", status: "available", grantedAt: nil,
+          expiresAt: now.timeIntervalSince1970 + 180_000, title: nil, description: nil
+        )
+      ]
+    )
+    let balance = RateLimitCredits(hasCredits: true, unlimited: false, balance: "40224.7993550000")
+    func makeSnapshot(
+      weeklyRemaining: Double,
+      shortRemaining: Double,
+      shortResetOffset: TimeInterval? = 4_320,
+      ordinaryAllowed: Bool?,
+      spendControl: Bool? = false,
+      reachedType: String? = nil
+    ) -> RateLimitSnapshot {
+      RateLimitSnapshot(
+        limitId: "codex", limitName: nil,
+        usedPercent: 100 - weeklyRemaining, remainingPercent: weeklyRemaining,
+        windowDurationMins: 10080, resetsAt: now.addingTimeInterval(302_400),
+        checkedAt: now, planType: "plus", sourcePath: "Fixture", resetCredits: banked,
+        shortWindow: ShortLimitSnapshot(
+          usedPercent: 100 - shortRemaining, remainingPercent: shortRemaining,
+          windowDurationMins: 300,
+          resetsAt: shortResetOffset.map { now.addingTimeInterval($0) }
+        ),
+        credits: balance,
+        ordinaryUsageAllowed: ordinaryAllowed,
+        spendControlReached: spendControl,
+        rateLimitReachedType: reachedType
+      )
+    }
+
+    let states: [RateLimitSnapshot] = [
+      makeSnapshot(weeklyRemaining: 64, shortRemaining: 72, ordinaryAllowed: true),
+      makeSnapshot(weeklyRemaining: 6, shortRemaining: 30, ordinaryAllowed: true),
+      makeSnapshot(weeklyRemaining: 6, shortRemaining: 0, ordinaryAllowed: false, reachedType: "rate_limit_reached"),
+      makeSnapshot(weeklyRemaining: 0, shortRemaining: 40, ordinaryAllowed: false, reachedType: "rate_limit_reached"),
+      makeSnapshot(weeklyRemaining: 0, shortRemaining: 0, ordinaryAllowed: false, reachedType: "rate_limit_reached"),
+      makeSnapshot(weeklyRemaining: 6, shortRemaining: 0, shortResetOffset: -60, ordinaryAllowed: false, reachedType: "rate_limit_reached"),
+      makeSnapshot(weeklyRemaining: 6, shortRemaining: 0, shortResetOffset: nil, ordinaryAllowed: false, spendControl: true),
+      makeSnapshot(weeklyRemaining: 6, shortRemaining: 0, ordinaryAllowed: nil)
+    ]
+
+    let host = NSHostingView(rootView: WeeklyOverviewView(
+      snapshot: states[0], now: now, preferences: Preferences()
+    ).padding(18).frame(width: 386).modifier(PopoverContentMeasurement()))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 386, height: 520),
+                          styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = host
+    defer { window.contentView = nil }
+
+    var baseline: CGSize?
+    for (index, state) in states.enumerated() {
+      host.rootView = WeeklyOverviewView(
+        snapshot: state, now: now, preferences: Preferences()
+      ).padding(18).frame(width: 386).modifier(PopoverContentMeasurement())
+      await withCheckedContinuation { continuation in
+        DispatchQueue.main.async { continuation.resume() }
+      }
+      host.frame.size = host.fittingSize
+      host.layoutSubtreeIfNeeded()
+      let measured = try XCTUnwrap(findReader(in: host)?.measuredContentSize)
+      if baseline == nil { baseline = measured }
+      XCTAssertEqual(measured.width, 386, accuracy: 0.5)
+      XCTAssertLessThan(measured.height, 620)
+      XCTAssertEqual(measured.height, baseline!.height, accuracy: 0.5,
+                     "Usage source state \(index) changed the popover height")
+    }
+  }
+
+  @MainActor
   func testContentSizeUsesNativeFrameOverrideForPlacement() {
     _ = NSApplication.shared
     let window = PlacementTestWindow(

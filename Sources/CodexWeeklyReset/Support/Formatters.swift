@@ -54,7 +54,102 @@ enum DisplayFormatters {
   }
 
   static func percentage(_ value: Double) -> String {
-    "\(Int(value.rounded()))%"
+    let clamped = min(100, max(0, value))
+    if clamped > 0 && clamped < 1 {
+      return "<1%"
+    }
+    return "\(Int(clamped.rounded()))%"
+  }
+
+  static func creditBalance(
+    _ balance: Decimal,
+    locale: Locale = .autoupdatingCurrent
+  ) -> String {
+    if balance > 0, balance < Decimal(string: "0.01")! {
+      return "<0.01"
+    }
+
+    let formatter = NumberFormatter()
+    formatter.locale = locale
+    formatter.numberStyle = .decimal
+    formatter.usesGroupingSeparator = true
+    formatter.minimumFractionDigits = 0
+    if balance >= 100 {
+      formatter.maximumFractionDigits = 0
+      formatter.roundingMode = .halfUp
+    } else {
+      formatter.maximumFractionDigits = 2
+      formatter.roundingMode = .halfUp
+    }
+    return formatter.string(from: NSDecimalNumber(decimal: balance)) ?? "\(balance)"
+  }
+
+  static func creditBalanceValue(
+    _ state: UsageCreditsState,
+    locale: Locale = .autoupdatingCurrent
+  ) -> String {
+    switch state {
+    case .unlimited:
+      return "Unlimited"
+    case .available(let balance):
+      return creditBalance(balance, locale: locale)
+    case .availableAmountUnknown:
+      return "Available"
+    case .none:
+      return "0"
+    case .unknown:
+      return "Unavailable"
+    }
+  }
+
+  static func creditBalanceAccessible(
+    _ state: UsageCreditsState,
+    locale: Locale = .autoupdatingCurrent
+  ) -> String {
+    switch state {
+    case .unlimited:
+      return "Unlimited"
+    case .available(let balance):
+      let formatted = creditBalance(balance, locale: locale)
+      let unit = balance == 1 ? "credit" : "credits"
+      return "\(formatted) \(unit)"
+    case .availableAmountUnknown:
+      return "Credits available, amount unavailable"
+    case .none:
+      return "0 credits"
+    case .unknown:
+      return "Unavailable"
+    }
+  }
+
+  static func shortWindowResetText(
+    _ date: Date?,
+    now: Date = Date(),
+    calendar: Calendar = .autoupdatingCurrent,
+    locale: Locale = .autoupdatingCurrent
+  ) -> String {
+    guard let date else {
+      return "Reset time unavailable"
+    }
+    guard date > now else {
+      return "Awaiting update"
+    }
+    return "Resets " + alertResetDayAndTime(date, now: now, calendar: calendar, locale: locale)
+  }
+
+  static func shortWindowTooltipResetText(
+    _ date: Date?,
+    now: Date = Date(),
+    calendar: Calendar = .autoupdatingCurrent,
+    locale: Locale = .autoupdatingCurrent
+  ) -> String? {
+    guard let date else { return nil }
+    guard date > now else { return "Awaiting update" }
+    let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+    if calendar.isDate(date, inSameDayAs: now) {
+      return "Resets at " + date.formatted(style.hour().minute())
+    }
+    return "Resets " + alertResetDayAndTime(date, now: now, calendar: calendar, locale: locale)
   }
 
   static func shortPath(_ path: String) -> String {

@@ -126,30 +126,34 @@ struct WeeklyOverviewContent: View {
     colorScheme == .dark ? .green : Color(red: 0.02, green: 0.43, blue: 0.25)
   }
 
+  private var creditsAccent: Color {
+    Color(nsColor: .systemBlue)
+  }
+
+  private var usageSource: UsageSourcePresentation? {
+    UsageSourcePresentation.derive(from: snapshot)
+  }
+
+  private var creditsState: UsageCreditsState {
+    UsageCreditsState(credits: snapshot.credits)
+  }
+
   var body: some View {
     VStack(spacing: 16) {
       HStack(spacing: 22) {
         ZStack {
           LimitRingView(percent: snapshot.remainingPercent, size: 98, lineWidth: 10)
+            .accessibilityHidden(true)
           Text(DisplayFormatters.percentage(snapshot.remainingPercent))
             .font(.system(size: 28, weight: .bold, design: .rounded))
             .monospacedDigit()
             .accessibilityIdentifier("weeklyRemainingValue")
+            .accessibilityLabel("Weekly remaining")
+            .accessibilityValue(DisplayFormatters.percentage(snapshot.remainingPercent))
         }
         VStack(alignment: .leading, spacing: 6) {
           Text("Weekly remaining").font(.system(size: 21, weight: .semibold, design: .rounded))
-          if let pace = WeeklyPace(snapshot: snapshot, now: now) {
-            let warning = pace.isRunningLow || pace.capacity <= 0
-            Label(pace.summary, systemImage: warning ? "gauge.with.dots.needle.67percent" : "checkmark.circle.fill")
-              .font(.system(size: 14, weight: .semibold))
-              .foregroundStyle(warning ? warningText : healthyText)
-              .accessibilityIdentifier("paceStatus")
-              .help("Compares remaining capacity with the fraction of the week left. A gap over 5 percentage points warns of faster use.")
-            Text("\(DisplayFormatters.percentage(pace.timeRemaining)) of the week left")
-              .foregroundStyle(.secondary)
-          } else if snapshot.resetsAt <= now {
-            Text("Awaiting updated quota").foregroundStyle(.secondary)
-          }
+          heroSupportingStatus
         }
         Spacer(minLength: 0)
       }
@@ -170,8 +174,142 @@ struct WeeklyOverviewContent: View {
             .accessibilityIdentifier("resetCountdown")
         }
       }
+      if snapshot.shortWindow != nil || creditsState.shouldDisplayRow {
+        Divider()
+        secondaryUsageDetails
+      }
       if let credits = snapshot.resetCredits {
         banked(credits)
+      }
+    }
+  }
+
+  // Reserve a consistent two-line height beside the ring so switching between
+  // weekly pacing and active usage source never shifts the popover height.
+  private var heroSupportingStatus: some View {
+    ZStack(alignment: .topLeading) {
+      VStack(alignment: .leading, spacing: 6) {
+        Label("Using credits", systemImage: "checkmark.circle.fill")
+          .font(.system(size: 14, weight: .semibold))
+          .lineLimit(1)
+        Text("58% of the week left")
+          .lineLimit(1)
+      }
+      .opacity(0)
+      .accessibilityHidden(true)
+
+      VStack(alignment: .leading, spacing: 6) {
+        if let usageSource {
+          Label {
+            Text(usageSource.status)
+              .foregroundStyle(usageSource.style == .creditsActive ? Color.primary : warningText)
+          } icon: {
+            Image(systemName: usageSource.symbolName)
+              .foregroundStyle(usageSource.style == .creditsActive ? creditsAccent : warningText)
+          }
+          .font(.system(size: 14, weight: .semibold))
+          .lineLimit(1)
+          .minimumScaleFactor(0.9)
+          .accessibilityIdentifier("usageSourceStatus")
+          .accessibilityLabel("Usage source")
+          .accessibilityValue(usageSource.status)
+
+          Text(usageSource.detail)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.9)
+            .accessibilityIdentifier("usageSourceReason")
+        } else if let pace = WeeklyPace(snapshot: snapshot, now: now) {
+          let warning = pace.isRunningLow || pace.capacity <= 0
+          Label(pace.summary, systemImage: warning ? "gauge.with.dots.needle.67percent" : "checkmark.circle.fill")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(warning ? warningText : healthyText)
+            .lineLimit(1)
+            .minimumScaleFactor(0.9)
+            .accessibilityIdentifier("paceStatus")
+            .help("Compares remaining capacity with the fraction of the week left. A gap over 5 percentage points warns of faster use.")
+          Text("\(DisplayFormatters.percentage(pace.timeRemaining)) of the week left")
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        } else if snapshot.resetsAt <= now {
+          Text("Awaiting updated quota")
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+      }
+    }
+  }
+
+  private var secondaryUsageDetails: some View {
+    let isCreditsActive = usageSource?.isCreditsActive == true
+    return VStack(alignment: .leading, spacing: 12) {
+      if let short = snapshot.shortWindow {
+        HStack(spacing: 12) {
+          Image(systemName: "clock")
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(short.isExhausted ? warningText : .secondary)
+            .frame(width: 34, height: 34)
+            .accessibilityHidden(true)
+          VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+              Text("5-hour limit")
+                .font(.headline)
+              Spacer(minLength: 4)
+              Text("\(DisplayFormatters.percentage(short.remainingPercent)) left")
+                .font(.headline)
+                .monospacedDigit()
+                .foregroundStyle(short.isExhausted ? warningText : .primary)
+                .accessibilityIdentifier("fiveHourRemainingValue")
+                .accessibilityLabel("5-hour limit remaining")
+                .accessibilityValue(DisplayFormatters.percentage(short.remainingPercent))
+            }
+            HStack(spacing: 8) {
+              let shortResetText = DisplayFormatters.shortWindowResetText(short.resetsAt, now: now)
+              Text(shortResetText)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .accessibilityIdentifier("fiveHourResetTimeValue")
+                .accessibilityLabel("5-hour limit reset")
+                .accessibilityValue(shortResetText)
+              Spacer(minLength: 4)
+              if let resetDate = short.resetsAt,
+                 let countdown = DisplayFormatters.countdown(until: resetDate, now: now) {
+                Text(countdown)
+                  .monospacedDigit()
+                  .foregroundStyle(.secondary)
+                  .accessibilityIdentifier("fiveHourResetCountdown")
+              }
+            }
+          }
+        }
+      }
+
+      if creditsState.shouldDisplayRow {
+        HStack(spacing: 12) {
+          Image(systemName: "creditcard")
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(isCreditsActive ? creditsAccent : .secondary)
+            .frame(width: 34, height: 24)
+            .accessibilityHidden(true)
+          HStack(spacing: 6) {
+            Text("Credits")
+              .font(.headline)
+              .foregroundStyle(isCreditsActive ? .primary : .secondary)
+            if isCreditsActive {
+              Text("· Active")
+                .foregroundStyle(creditsAccent)
+                .accessibilityHidden(true)
+            }
+          }
+          Spacer(minLength: 4)
+          Text(DisplayFormatters.creditBalanceValue(creditsState))
+            .font(.headline)
+            .monospacedDigit()
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("usageCreditBalanceValue")
+            .accessibilityLabel("Credit balance")
+            .accessibilityValue(DisplayFormatters.creditBalanceAccessible(creditsState))
+        }
       }
     }
   }

@@ -34,12 +34,36 @@ struct MenuBarStatusLabel: View {
 
   private var glyph: Image { Image(nsImage: MenuBarLimitGlyphImage.image(for: presentation)) }
 
-  static func tooltip(for state: MonitorState, now: Date) -> String {
+  static func tooltip(
+    for state: MonitorState,
+    now: Date,
+    calendar: Calendar = .autoupdatingCurrent,
+    locale: Locale = .autoupdatingCurrent
+  ) -> String {
     let presentation = MenuBarLimitPresentation(state: state)
     guard let snapshot = state.snapshot else { return presentation.accessibilityValue }
+    let weekly = "\(DisplayFormatters.percentage(snapshot.remainingPercent)) weekly remaining"
     let reset = DisplayFormatters.countdown(until: snapshot.resetsAt, now: now)
       .map { "Resets in \($0)" } ?? "Awaiting reset"
-    return "\(presentation.accessibilityValue) · \(reset)"
+    var lines = ["\(weekly) · \(reset)"]
+
+    if let usageSource = UsageSourcePresentation.derive(from: snapshot) {
+      if let short = snapshot.shortWindow, short.isExhausted,
+         let shortReset = DisplayFormatters.shortWindowTooltipResetText(
+           short.resetsAt, now: now, calendar: calendar, locale: locale
+         ) {
+        let shortPhrase = shortReset.hasPrefix("Resets ")
+          ? "5-hour limit " + shortReset.prefix(1).lowercased() + shortReset.dropFirst()
+          : "5-hour limit · \(shortReset)"
+        lines.append("\(usageSource.status) · \(shortPhrase)")
+      } else {
+        lines.append("\(usageSource.status) · \(usageSource.detail)")
+      }
+    } else if let short = snapshot.shortWindow {
+      lines.append("\(DisplayFormatters.percentage(short.remainingPercent)) of 5-hour limit remaining")
+    }
+
+    return lines.joined(separator: "\n")
   }
 }
 
@@ -57,7 +81,12 @@ struct MenuBarLimitPresentation: Equatable {
     case let .ready(snapshot):
       filledCells = QuotaIndicatorSlots.filledSlots(forRemainingPercent: snapshot.remainingPercent)
       band = QuotaIndicatorBand(filledSlots: filledCells)
-      accessibilityValue = "\(DisplayFormatters.percentage(snapshot.remainingPercent)) weekly remaining"
+      let base = "\(DisplayFormatters.percentage(snapshot.remainingPercent)) weekly remaining"
+      if let usageSource = UsageSourcePresentation.derive(from: snapshot) {
+        accessibilityValue = "\(base). \(usageSource.detail). \(usageSource.status)."
+      } else {
+        accessibilityValue = base
+      }
     case .failed:
       band = .failed
       filledCells = 0
