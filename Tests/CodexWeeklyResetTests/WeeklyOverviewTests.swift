@@ -16,7 +16,7 @@ final class WeeklyOverviewTests: XCTestCase {
   func testEvenPaceUsesFivePointToleranceAndRequiresCurrentWeek() {
     XCTAssertEqual(WeeklyPace(snapshot: snapshot(45), now: now)?.isRunningLow, false)
     XCTAssertEqual(WeeklyPace(snapshot: snapshot(44), now: now)?.isRunningLow, true)
-    XCTAssertEqual(WeeklyPace(snapshot: snapshot(0), now: now)?.summary, "Limit reached")
+    XCTAssertEqual(WeeklyPace(snapshot: snapshot(0), now: now)?.summary, "Weekly limit reached")
     for seconds in [-1.0, 0, 604_801] {
       XCTAssertNil(WeeklyPace(snapshot: snapshot(20, seconds: seconds), now: now))
     }
@@ -171,13 +171,47 @@ final class WeeklyOverviewTests: XCTestCase {
     let credits = RateLimitResetCredits(availableCount: 3, credits: [
       credit("A", 57_600), credit("B", 512_000), credit("C", 827_000)
     ])
+    let fullSnapshot = RateLimitSnapshot(
+      limitId: "codex", limitName: nil, usedPercent: 94, remainingPercent: 6,
+      windowDurationMins: 10080, resetsAt: now.addingTimeInterval(302_400),
+      checkedAt: now, planType: "plus", sourcePath: "Fixture", resetCredits: credits,
+      shortWindow: ShortLimitSnapshot(
+        usedPercent: 100, remainingPercent: 0, windowDurationMins: 300,
+        resetsAt: now.addingTimeInterval(4_320)
+      ),
+      credits: RateLimitCredits(hasCredits: true, unlimited: false, balance: "40224.7993550000"),
+      ordinaryUsageAllowed: false, spendControlReached: false,
+      rateLimitReachedType: "rate_limit_reached"
+    )
     let ready = WeeklyOverviewView(snapshot: snapshot(62, credits: credits), now: now, preferences: monitor.preferences)
+    let creditsReady = WeeklyOverviewView(snapshot: fullSnapshot, now: now, preferences: monitor.preferences)
     let settings = PreferencesView(monitor: monitor, updater: updater, done: {})
-    for view in [AnyView(ready), AnyView(settings), AnyView(WeeklyOverviewView(
+    for view in [AnyView(ready), AnyView(creditsReady), AnyView(settings), AnyView(WeeklyOverviewView(
       snapshot: snapshot(8, credits: credits), now: now, preferences: monitor.preferences))] {
       let host = NSHostingView(rootView: view.fixedSize().padding(18))
       XCTAssertLessThanOrEqual(host.fittingSize.width, 386)
       XCTAssertLessThan(host.fittingSize.height, 620)
     }
+
+    let deniedConfig = AppConfiguration(configuredCodexPath: nil, fixturePath: "Fixture",
+      notificationOverride: .denied, pollInterval: 300, disableCodexFallbacks: true)
+    let deniedMonitor = LimitMonitor.live(configuration: deniedConfig)
+    await deniedMonitor.checkPermissions()
+    let fullPopover = VStack(spacing: 16) {
+      WeeklyOverviewView(snapshot: fullSnapshot, now: now, preferences: deniedMonitor.preferences)
+      NotificationSettingsLink()
+      Divider()
+      HStack(spacing: 12) {
+        Button("Refresh") {}
+        Spacer()
+        Image(systemName: "gearshape").frame(width: 24, height: 24)
+        Button("Quit") {}
+      }
+    }
+    .padding(18)
+    .frame(width: 386)
+    let fullHost = NSHostingView(rootView: fullPopover.fixedSize())
+    XCTAssertLessThanOrEqual(fullHost.fittingSize.width, 386)
+    XCTAssertLessThan(fullHost.fittingSize.height, 620)
   }
 }

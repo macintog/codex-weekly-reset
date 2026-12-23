@@ -67,8 +67,8 @@ struct PreferencesView: View {
                   value: $monitor.preferences.critical, range: 1...(monitor.preferences.low - 1))
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 9) {
           GridRow {
-            Toggle("Limit reached", isOn: $monitor.preferences.exhausted)
-            Toggle("Quota restored", isOn: $monitor.preferences.restored)
+            Toggle("Weekly limit reached", isOn: $monitor.preferences.exhausted)
+            Toggle("Weekly quota restored", isOn: $monitor.preferences.restored)
           }
           GridRow {
             Toggle("New reset", isOn: $monitor.preferences.grants)

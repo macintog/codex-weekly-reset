@@ -4,7 +4,7 @@ A native macOS menu bar app for seeing how much weekly Codex capacity remains, w
 
 ![Codex Weekly Reset website showing the app preview and download button](website/assets/codex-weekly-reset-website.png)
 
-The menu bar shows your remaining capacity as a nine-cell grid, a percentage, or both. Open the weekly overview to compare your remaining capacity with the time left before your next reset. Expand the list of banked resets to see each deadline.
+The menu bar shows your remaining weekly capacity as a nine-cell grid, a percentage, or both. Open the overview to compare remaining weekly capacity with the time left before your next reset, see when Codex is using credits, track your 5-hour limit and reset time, and check your credit balance. Expand the list of banked resets to see each deadline.
 
 In Settings, choose when to get alerts for low, exhausted, or restored capacity. You can also turn on notifications for new banked resets and reminders before they expire.
 
@@ -14,13 +14,13 @@ This is an independent utility. It is not affiliated with, endorsed by, or suppo
 
 ## Download
 
-[**Download Codex Weekly Reset 0.1.9**](https://macintog.github.io/codex-weekly-reset/downloads/CodexWeeklyReset.zip)
+[**Download Codex Weekly Reset 0.1.10**](https://macintog.github.io/codex-weekly-reset/downloads/CodexWeeklyReset.zip)
 
-Requires macOS 14 or later. The release app is Developer ID signed, Apple-notarized, and stapled. See the [0.1.9 release notes](https://github.com/macintog/codex-weekly-reset/releases/tag/v0.1.9).
+Requires macOS 14 or later. The release app is Developer ID signed, Apple-notarized, and stapled. See the [0.1.10 release notes](https://github.com/macintog/codex-weekly-reset/releases/tag/v0.1.10).
 
 ## What’s New
 
-- **0.1.9:** See how your weekly usage compares with the time left, check when each banked reset expires, and choose which alerts you get.
+- **0.1.10:** See when Codex is using credits, track your 5-hour limit and reset time, and check your credit balance.
 
 ## Run
 
